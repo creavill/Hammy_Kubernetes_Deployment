@@ -1,0 +1,62 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: henery-ingress
+  namespace: default
+  annotations:
+    # IP Whitelisting - REPLACE WITH YOUR IP!
+    # Get your IP with: curl ifconfig.me
+    nginx.ingress.kubernetes.io/whitelist-source-range: "YOUR_PUBLIC_IP/32"
+    
+    # For multiple IPs, comma-separate:
+    # nginx.ingress.kubernetes.io/whitelist-source-range: "1.2.3.4/32,5.6.7.8/32"
+    
+    # CORS settings (for your Chrome extension)
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "Content-Type, Authorization"
+    
+    # SSL redirect (if using HTTPS)
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    
+    # Timeouts (for long AI analysis requests)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    
+    # Rate limiting (optional)
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+    
+    # Custom error pages
+    nginx.ingress.kubernetes.io/custom-http-errors: "403"
+    nginx.ingress.kubernetes.io/default-backend: henery-fallback-service
+    
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: henery.yourdomain.com  # Update with your domain or use IP
+    http:
+      paths:
+      # Main application
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: henery-service
+            port:
+              number: 80
+      
+      # API endpoints
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: henery-service
+            port:
+              number: 80
+  
+  # Optional: TLS configuration
+  # tls:
+  # - hosts:
+  #   - henery.yourdomain.com
+  #   secretName: henery-tls-secret

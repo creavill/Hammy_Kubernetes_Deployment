@@ -1,0 +1,205 @@
+version: 2.1
+
+# Orbs - reusable packages of CircleCI configuration
+orbs:
+  docker: circleci/docker@2.2.0
+  kubernetes: circleci/kubernetes@1.3.1
+
+# Define executors
+executors:
+  python-docker:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: medium
+
+# Define reusable jobs
+jobs:
+  # Job 1: Run tests
+  test:
+    executor: python-docker
+    steps:
+      - checkout
+      
+      - restore_cache:
+          keys:
+            - v1-deps-{{ checksum "requirements-local.txt" }}
+            - v1-deps-
+      
+      - run:
+          name: Install dependencies
+          command: |
+            python -m venv venv
+            . venv/bin/activate
+            pip install -r requirements-local.txt
+      
+      - save_cache:
+          key: v1-deps-{{ checksum "requirements-local.txt" }}
+          paths:
+            - ./venv
+      
+      - run:
+          name: Run basic health check
+          command: |
+            . venv/bin/activate
+            # Basic syntax check
+            python -m py_compile local_app.py
+            python -m py_compile config_loader.py
+            echo "✅ Python syntax validation passed"
+      
+      - run:
+          name: Check required files
+          command: |
+            if [ ! -f "local_app.py" ]; then echo "❌ local_app.py missing"; exit 1; fi
+            if [ ! -f "config_loader.py" ]; then echo "❌ config_loader.py missing"; exit 1; fi
+            if [ ! -f "requirements-local.txt" ]; then echo "❌ requirements-local.txt missing"; exit 1; fi
+            echo "✅ All required files present"
+
+  # Job 2: Build and push Docker image
+  build-and-push:
+    executor: docker/docker
+    steps:
+      - checkout
+      
+      - setup_remote_docker:
+          version: 20.10.24
+          docker_layer_caching: true
+      
+      - run:
+          name: Build Docker image
+          command: |
+            # Get git commit SHA for tagging
+            GIT_SHA=$(git rev-parse --short HEAD)
+            
+            # Build with multiple tags
+            docker build \
+              -t $DOCKER_REGISTRY/henery-hire-tracker:latest \
+              -t $DOCKER_REGISTRY/henery-hire-tracker:$GIT_SHA \
+              -t $DOCKER_REGISTRY/henery-hire-tracker:$CIRCLE_BRANCH \
+              .
+      
+      - run:
+          name: Login to Docker registry
+          command: |
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin $DOCKER_REGISTRY
+      
+      - run:
+          name: Push Docker image
+          command: |
+            GIT_SHA=$(git rev-parse --short HEAD)
+            
+            docker push $DOCKER_REGISTRY/henery-hire-tracker:latest
+            docker push $DOCKER_REGISTRY/henery-hire-tracker:$GIT_SHA
+            docker push $DOCKER_REGISTRY/henery-hire-tracker:$CIRCLE_BRANCH
+            
+            echo "✅ Pushed images:"
+            echo "   - $DOCKER_REGISTRY/henery-hire-tracker:latest"
+            echo "   - $DOCKER_REGISTRY/henery-hire-tracker:$GIT_SHA"
+            echo "   - $DOCKER_REGISTRY/henery-hire-tracker:$CIRCLE_BRANCH"
+
+  # Job 3: Deploy to Kubernetes
+  deploy-to-k8s:
+    executor: kubernetes/default
+    steps:
+      - checkout
+      
+      - kubernetes/install-kubectl:
+          kubectl-version: v1.28.0
+      
+      - run:
+          name: Configure kubectl
+          command: |
+            # Setup kubeconfig from environment variable
+            mkdir -p ~/.kube
+            echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+            
+            # Verify connection
+            kubectl cluster-info
+            kubectl get nodes
+      
+      - run:
+          name: Update deployment image
+          command: |
+            GIT_SHA=$(git rev-parse --short HEAD)
+            
+            # Update image in deployment
+            kubectl set image deployment/henery-app \
+              henery-app=$DOCKER_REGISTRY/henery-hire-tracker:$GIT_SHA \
+              -n default
+            
+            echo "✅ Updated deployment to use image: $DOCKER_REGISTRY/henery-hire-tracker:$GIT_SHA"
+      
+      - run:
+          name: Wait for rollout
+          command: |
+            kubectl rollout status deployment/henery-app -n default --timeout=5m
+            echo "✅ Deployment successful!"
+      
+      - run:
+          name: Verify deployment
+          command: |
+            echo "📊 Deployment Status:"
+            kubectl get deployment henery-app -n default
+            
+            echo ""
+            echo "🚀 Pods:"
+            kubectl get pods -l app=henery -n default
+            
+            echo ""
+            echo "🔗 Services:"
+            kubectl get svc henery-service -n default
+            
+            echo ""
+            echo "🌐 Ingress:"
+            kubectl get ingress henery-ingress -n default
+
+# Define workflows
+workflows:
+  version: 2
+  
+  # Main CI/CD workflow
+  build-test-deploy:
+    jobs:
+      # 1. Run tests on every commit
+      - test:
+          filters:
+            branches:
+              only:
+                - main
+                - develop
+                - /feature\/.*/
+      
+      # 2. Build and push Docker image (only on main/develop)
+      - build-and-push:
+          requires:
+            - test
+          filters:
+            branches:
+              only:
+                - main
+                - develop
+          context:
+            - docker-credentials  # Setup in CircleCI project settings
+      
+      # 3. Deploy to Kubernetes (only on main branch)
+      - deploy-to-k8s:
+          requires:
+            - build-and-push
+          filters:
+            branches:
+              only:
+                - main
+          context:
+            - docker-credentials
+            - kubernetes-credentials  # Setup in CircleCI project settings
+  
+  # Nightly health check (optional)
+  nightly-check:
+    triggers:
+      - schedule:
+          cron: "0 6 * * *"  # 6 AM UTC daily
+          filters:
+            branches:
+              only:
+                - main
+    jobs:
+      - test

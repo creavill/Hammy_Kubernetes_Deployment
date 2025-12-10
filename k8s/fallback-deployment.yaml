@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: henery-fallback
+  namespace: default
+  labels:
+    app: henery
+    component: fallback
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: henery
+      component: fallback
+  template:
+    metadata:
+      labels:
+        app: henery
+        component: fallback
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: html
+          mountPath: /usr/share/nginx/html
+        resources:
+          requests:
+            memory: "32Mi"
+            cpu: "50m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
+      volumes:
+      - name: html
+        configMap:
+          name: henery-fallback-html
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: henery-fallback-service
+  namespace: default
+  labels:
+    app: henery
+    component: fallback
+spec:
+  type: ClusterIP
+  selector:
+    app: henery
+    component: fallback
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80

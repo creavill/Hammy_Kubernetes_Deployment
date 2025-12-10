@@ -1,0 +1,70 @@
+# Environment & Secrets
+.env
+config.yaml
+credentials.json
+token.json
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+.venv/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# Git
+.git
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build outputs
+frontend/dist/
+*.zip
+
+# Logs
+*.log
+logs/
+
+# Documentation
+README.md
+ARCHITECTURE.md
+*.md
+
+# Tests
+test/
+tests/
+*.test.py
+
+# CI/CD
+.circleci/
+k8s/
+.github/
+
+# Docker
+Dockerfile
+.dockerignore
+
+# Kubernetes
+*.yaml
+*.yml
